@@ -16,4 +16,4 @@
 make
 echo "<numbers>" > <filename.txt>
 ./parent
-Enter the filename: <filename>
+Enter the filename: <filename.txt>
