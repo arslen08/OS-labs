@@ -6,11 +6,12 @@
 #include <fcntl.h>
 
 int main() {
-    int pipe1[2];
+    int pipefd[2];
     pid_t pid;
     int file_fd;
     char filename[256];
     char buffer[1024];
+    
     ssize_t bytes_read;
     char message[1024];
     int msg_len;
@@ -21,7 +22,7 @@ int main() {
     bytes_read = read(STDIN_FILENO, filename, sizeof(filename));
     if (bytes_read <= 0) {
         const char *error = "Error reading filename\n";
-        write(STDERR_FILENO, error, strlen(error));
+        write(STDOUT_FILENO, error, strlen(error));
         exit(EXIT_FAILURE);
     }
 
@@ -34,43 +35,43 @@ int main() {
     file_fd = open(filename, O_RDONLY);
     if (file_fd == -1) {
         msg_len = snprintf(message, sizeof(message), "Failed to open %s\n", filename);
-        write(STDERR_FILENO, message, msg_len);
+        write(STDOUT_FILENO, message, msg_len);
         exit(EXIT_FAILURE);
     }
 
-    if (pipe(pipe1) == -1) {
+    if (pipe(pipefd) == -1) {
         const char *error = "Failed to create pipe\n";
-        write(STDERR_FILENO, error, strlen(error));
+        write(STDOUT_FILENO, error, strlen(error));
         close(file_fd);
         exit(EXIT_FAILURE);
     }
 
     pid = fork();
     if (pid == -1) {
-        const char *error = "Failed to create a process\n";
-        write(STDERR_FILENO, error, strlen(error));
+        const char *error = "Failed to create a proccess\n";
+        write(STDOUT_FILENO, error, strlen(error));
         close(file_fd);
-        close(pipe1[0]);
-        close(pipe1[1]);
+        close(pipefd[0]);
+        close(pipefd[1]);
         exit(EXIT_FAILURE);
     }
 
     if (pid == 0) {
-        close(pipe1[0]);
+        close(pipefd[0]);
         if (dup2(file_fd, STDIN_FILENO) == -1) {
             const char *error = "Failed to redirect stdin\n";
-            write(STDERR_FILENO, error, strlen(error));
+            write(STDOUT_FILENO, error, strlen(error));
             exit(EXIT_FAILURE);
         }
 
-        if (dup2(pipe1[1], STDOUT_FILENO) == -1) {
+        if (dup2(pipefd[1], STDOUT_FILENO) == -1) {
             const char *error = "Failed to redirect stdout\n";
-            write(STDERR_FILENO, error, strlen(error));
+            write(STDOUT_FILENO, error, strlen(error));
             exit(EXIT_FAILURE);
         }
 
         close(file_fd);
-        close(pipe1[1]);
+        close(pipefd[1]);
         
         char *args[] = {"./child", NULL};
         char *envp[] = {NULL};
@@ -78,26 +79,31 @@ int main() {
         execve("./child", args, envp);
 
         const char *error = "Failed to execute child\n";
-        write(STDERR_FILENO, error, strlen(error));
+        write(STDOUT_FILENO, error, strlen(error));
         exit(EXIT_FAILURE);
     } else {
-        close(pipe1[1]);
+        close(pipefd[1]);
         close(file_fd);
-
-        // Stream child's output directly to stdout
-        while ((bytes_read = read(pipe1[0], buffer, sizeof(buffer))) > 0) {
-            write(STDOUT_FILENO, buffer, bytes_read);
-        }
 
         int status;
         waitpid(pid, &status, 0);
-        if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            bytes_read = read(pipefd[0], buffer, sizeof(buffer) - 1);
+            if (bytes_read > 0) {
+                buffer[bytes_read] = '\0';
+                msg_len = snprintf(message, sizeof(message), "Sum of numbers: %s\n", buffer);
+                write(STDOUT_FILENO, message, msg_len);
+            } else {
+                const char *error = "Failed to read result\n";
+                write(STDOUT_FILENO, error, strlen(error));
+            }
+        } else {
             int exit_status = WEXITSTATUS(status);
             msg_len = snprintf(message, sizeof(message), "Child process exited with status %d\n", exit_status);
-            write(STDERR_FILENO, message, msg_len);
+            write(STDOUT_FILENO, message, msg_len);
         }
 
-        close(pipe1[0]);
+        close(pipefd[0]);
     }
 
     return 0;
